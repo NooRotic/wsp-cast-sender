@@ -1,0 +1,62 @@
+{
+  "lastUpdated": "2026-10-29",
+  "focus": null,
+  "sections": [
+    {
+      "title": "Building",
+      "items": [
+        {
+          "name": "walter.pollardjr.com",
+          "text": "this site. Next.js 15 with a static export to IONOS, doubles as a Chromecast sender for the companion receiver app."
+        },
+        {
+          "name": "JobTrackr",
+          "text": "a SvelteKit 5 dashboard I built to keep the application pipeline coherent across listings, drafts, and outreach."
+        },
+        {
+          "name": "RipTheAI",
+          "text": "a Twitch chatbot with dual AI personalities and contextual response routing. Side project; learning ground for agentic patterns."
+        },
+        {
+          "name": "A video editing engine, finished in DaVinci Resolve",
+          "text": "tooling that finds the beats and word times in the audio and lays out frame-exact cuts, then hands the edit to DaVinci Resolve for the finishing pass. The aim is one engine that works on any footage."
+        },
+        {
+          "name": "Daily agentic workflows",
+          "text": "Claude Code as primary editor, chaining sub-agents for research, build, and review across these projects."
+        }
+      ]
+    },
+    {
+      "title": "Experimenting with",
+      "items": [
+        {
+          "name": "Multi-machine memory sync",
+          "text": "figuring out a flow for sharing my Claude memory state across workstations so a session started on one picks up cleanly on another."
+        },
+        {
+          "name": "ComfyUI as a Claude target",
+          "text": "testing how far an agent can actually drive multi-node graph editing, custom node authoring, and image generation pipelines. The ultimate Claude application as far as I'm concerned."
+        },
+        {
+          "name": "Plan, draft, spec, handoff, implement, review",
+          "text": "shaping multi-agent flows around that sequence, with me sitting between each step instead of letting the chain run unattended. The friction points are usually at the seams, not inside any one step."
+        }
+      ]
+    },
+    {
+      "title": "Reading and learning",
+      "items": [
+        {
+          "text": "Local LLM workflows and prompt engineering as a daily practice, not a one-off curiosity."
+        },
+        {
+          "text": "Chromecast CAF internals revisited. Last touched these at Comcast on Xfinity Stream; the sender side of this portfolio is where I'm working through them again."
+        },
+        {
+          "text": "Re-evaluating my old Polymer and Lit work for what still translates to modern React patterns and what is genuinely new ground."
+        }
+      ]
+    }
+  ]
+}
