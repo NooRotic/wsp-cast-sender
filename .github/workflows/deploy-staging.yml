@@ -74,7 +74,9 @@ jobs:
           echo "Total files:"
           find out/ -type f | wc -l
 
-      - name: Create staging directory on server
+      # The staging path also holds OTHER SITES. The server scripts below may only ever touch folders whose
+      # names start with "senderApp". tests/build/deploy-workflow.test.js runs them against a throwaway tree.
+      - name: Prepare the upload folder
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SSH_HOST }}
@@ -82,13 +84,11 @@ jobs:
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT }}
           script: |
-            echo "Backing up current staging deployment..."
-            if [ -d "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp" ]; then
-              mv "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp" \
-                 "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp-backup-$(date +%Y%m%d_%H%M%S)" \
-                 || echo "Backup failed, continuing..."
-            fi
-            mkdir -p "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp"
+            set -e
+            ROOT="${{ secrets.STAGING_DEPLOY_PATH }}"
+            [ -n "$ROOT" ] || { echo "The deploy path is empty"; exit 1; }
+            rm -rf -- "$ROOT/senderApp-new"
+            mkdir -p "$ROOT/senderApp-new"
 
       - name: Upload files to staging via SCP
         uses: appleboy/scp-action@v0.1.7
@@ -98,11 +98,13 @@ jobs:
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT }}
           source: "out/*"
-          target: "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp/"
+          target: "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp-new/"
           strip_components: 1
           rm: false
 
-      - name: Restore heavy static assets from previous deploy
+      # The live site is not touched until the upload is complete.
+      - name: Swap the new build into place
+        id: swap
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SSH_HOST }}
@@ -110,21 +112,50 @@ jobs:
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT }}
           script: |
-            BACKUP=$(ls -td "${{ secrets.STAGING_DEPLOY_PATH }}"/senderApp-backup-* 2>/dev/null | head -1)
-            if [ -n "$BACKUP" ]; then
-              for dir in bgs gifs; do
-                if [ -d "$BACKUP/$dir" ]; then
-                  cp -r "$BACKUP/$dir" "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp/"
-                  echo "Restored $dir from $BACKUP"
-                else
-                  echo "$dir not found in backup — skipping"
-                fi
-              done
-            else
-              echo "No backup found — skipping asset restore (first deploy?)"
+            set -e
+            ROOT="${{ secrets.STAGING_DEPLOY_PATH }}"
+            [ -n "$ROOT" ] || { echo "The deploy path is empty"; exit 1; }
+            NEW="$ROOT/senderApp-new"
+            LIVE="$ROOT/senderApp"
+            for file in index.html .htaccess; do
+              [ -f "$NEW/$file" ] || { echo "The upload is missing $file. The live site was not touched."; exit 1; }
+            done
+            # bgs/ and gifs/ are not in git: carry them over from the live folder, or the newest backup that has them.
+            for dir in bgs gifs; do
+              src="$LIVE/$dir"
+              if [ ! -d "$src" ]; then
+                for found in "$ROOT"/senderApp-backup-*/"$dir"; do
+                  if [ -d "$found" ]; then src="$found"; fi
+                done
+              fi
+              if [ -d "$src" ]; then
+                mkdir -p "$NEW/$dir"
+                cp -r "$src/." "$NEW/$dir/"
+                echo "Carried over $dir from $src"
+              else
+                echo "$dir not found, skipping"
+              fi
+            done
+            find "$NEW" -type f -exec chmod 644 {} \;
+            find "$NEW" -type d -exec chmod 755 {} \;
+            BACKUP="$ROOT/senderApp-backup-$(date +%Y%m%d_%H%M%S)"
+            if [ -d "$LIVE" ]; then mv "$LIVE" "$BACKUP"; fi
+            if ! mv "$NEW" "$LIVE"; then
+              if [ -d "$BACKUP" ]; then mv "$BACKUP" "$LIVE"; fi
+              echo "The swap failed. The previous build is back in place."
+              exit 1
             fi
+            echo "The new build is live: https://staging.walter.pollardjr.com"
 
-      - name: Set permissions and report
+      - name: Check the live site
+        run: |
+          set -e
+          for page in / /now/ /blog/ /feed.xml; do
+            curl -fsS --retry 4 --retry-delay 5 --retry-all-errors -o /dev/null "https://staging.walter.pollardjr.com$page"
+          done
+
+      - name: Roll back to the previous build
+        if: failure() && steps.swap.outcome == 'success'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SSH_HOST }}
@@ -132,12 +163,18 @@ jobs:
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT }}
           script: |
-            find "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp" -type f -exec chmod 644 {} \;
-            find "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp" -type d -exec chmod 755 {} \;
-            echo "Staging deployment complete!"
-            echo "URL: https://staging.walter.pollardjr.com"
-            echo "Files deployed to: ${{ secrets.STAGING_DEPLOY_PATH }}/senderApp"
-            find "${{ secrets.STAGING_DEPLOY_PATH }}/senderApp" -type f | wc -l
+            set -e
+            ROOT="${{ secrets.STAGING_DEPLOY_PATH }}"
+            [ -n "$ROOT" ] || { echo "The deploy path is empty"; exit 1; }
+            previous=""
+            for found in "$ROOT"/senderApp-backup-*; do
+              if [ -d "$found" ]; then previous="$found"; fi
+            done
+            [ -n "$previous" ] || { echo "No previous build to go back to. The new build stays."; exit 1; }
+            rm -rf -- "$ROOT/senderApp-failed"
+            mv "$ROOT/senderApp" "$ROOT/senderApp-failed"
+            mv "$previous" "$ROOT/senderApp"
+            echo "Rolled back to $previous. The failed build is in senderApp-failed."
 
       - name: Clean up old staging backups (keep last 2)
         uses: appleboy/ssh-action@v1.0.3
@@ -147,5 +184,18 @@ jobs:
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT }}
           script: |
-            cd "${{ secrets.STAGING_DEPLOY_PATH }}"
-            ls -t senderApp-backup-* 2>/dev/null | tail -n +3 | xargs rm -rf || echo "No old backups to clean"
+            set -e
+            ROOT="${{ secrets.STAGING_DEPLOY_PATH }}"
+            [ -n "$ROOT" ] || { echo "The deploy path is empty"; exit 1; }
+            count=0
+            for found in "$ROOT"/senderApp-backup-*; do
+              if [ -d "$found" ]; then count=$((count + 1)); fi
+            done
+            # Names carry the time, so the oldest come first. Only these folders are ever removed.
+            drop=$((count - 2))
+            for found in "$ROOT"/senderApp-backup-*; do
+              if [ "$drop" -gt 0 ] && [ -d "$found" ]; then
+                rm -rf -- "$found"
+                drop=$((drop - 1))
+              fi
+            done
